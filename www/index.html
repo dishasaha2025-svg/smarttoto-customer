@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartToto Customer App — Gazole &amp; Malda</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', sans-serif; background: #f3f4f6; }
+    .rapido-yellow { background-color: #F9C935; }
+    .phone-frame {
+      max-width: 420px; width: 100%; min-height: 740px;
+      background: #ffffff; border-radius: 28px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.14);
+      border: 6px solid #1A1A1A; overflow: hidden;
+      display: flex; flex-direction: column;
+    }
+    .pulse-ring { animation: pulseRing 1.6s cubic-bezier(0.215, 0.61, 0.355, 1) infinite; }
+    @keyframes pulseRing {
+      0% { transform: scale(0.92); box-shadow: 0 0 0 0 rgba(249, 201, 53, 0.7); }
+      70% { transform: scale(1); box-shadow: 0 0 0 12px rgba(249, 201, 53, 0); }
+      100% { transform: scale(0.92); box-shadow: 0 0 0 0 rgba(249, 201, 53, 0); }
+    }
+    .leaflet-container { font-family: 'Inter', sans-serif; z-index: 1; }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-3 sm:p-6 text-gray-900">
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden max-w-xs bg-gray-900 text-white text-sm font-medium px-4 py-3 rounded-xl shadow-xl border border-yellow-400/40 flex items-center gap-2.5">
+    <span class="w-2.5 h-2.5 rounded-full bg-yellow-400 shrink-0"></span>
+    <span id="toast-msg">Notification</span>
+  </div>
+  <div class="phone-frame">
+    <header class="rapido-yellow px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <button id="cust-history-btn" type="button" class="p-1.5 rounded-lg bg-black/10 hover:bg-black/20 transition" title="Ride History">
+          <i data-lucide="menu" class="w-5 h-5 text-black"></i>
+        </button>
+        <div>
+          <p class="text-[10px] font-bold text-black/70 uppercase tracking-wider">Gazole • Malda District</p>
+          <h1 class="text-base font-extrabold text-black leading-tight">SmartToto Customer</h1>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <span id="sync-dot" class="w-2.5 h-2.5 rounded-full bg-green-600" title="Firebase Live"></span>
+        <span id="cust-wallet-badge" class="text-xs font-bold bg-black text-yellow-400 px-2.5 py-1 rounded-full">Wallet: ₹350</span>
+      </div>
+    </header>
+    <div class="relative w-full" style="height: 220px;">
+      <div id="customer-map" style="height: 220px; width: 100%;"></div>
+      <div class="absolute top-3 left-3 z-10 bg-white/95 backdrop-blur px-3 py-1 rounded-full shadow text-xs font-bold text-gray-800 flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-green-500"></span>
+        <span id="map-dist-label">8.2 km • ~22 mins</span>
+      </div>
+    </div>
+    <main class="p-4 flex-1 flex flex-col justify-between gap-3 bg-white">
+      <div id="cust-booking-view" class="space-y-3">
+        <div class="bg-gray-50 border border-gray-200 rounded-2xl p-3 space-y-2.5">
+          <div class="flex items-center gap-2.5">
+            <span class="w-3 h-3 rounded-full bg-green-500 ring-4 ring-green-100 shrink-0"></span>
+            <div class="flex-1">
+              <label for="pickup-select" class="block text-[10px] font-bold text-gray-400 uppercase">Pickup (Malda District)</label>
+              <select id="pickup-select" class="w-full bg-transparent text-sm font-semibold text-gray-800 focus:outline-none">
+                <option value="gazole">Gazole Bus Stand / Town</option>
+                <option value="gazole_stn">Gazole Railway Station (GZO)</option>
+                <option value="pandua">Pandua (Adina Mosque)</option>
+                <option value="old_malda">Old Malda</option>
+                <option value="malda_town">Malda Town Station (MLDT)</option>
+              </select>
+            </div>
+          </div>
+          <div class="border-t border-dashed border-gray-200 ml-5"></div>
+          <div class="flex items-center gap-2.5">
+            <span class="w-3 h-3 rounded-full bg-red-500 ring-4 ring-red-100 shrink-0"></span>
+            <div class="flex-1">
+              <label for="drop-select" class="block text-[10px] font-bold text-gray-400 uppercase">Drop (Malda District)</label>
+              <select id="drop-select" class="w-full bg-transparent text-sm font-semibold text-gray-800 focus:outline-none">
+                <option value="pandua">Pandua (Adina Mosque)</option>
+                <option value="malda_town">Malda Town Station (MLDT)</option>
+                <option value="old_malda">Old Malda</option>
+                <option value="gazole_stn">Gazole Railway Station (GZO)</option>
+                <option value="gazole">Gazole Bus Stand / Town</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div id="vehicle-list" class="space-y-1.5"></div>
+        <div class="flex items-center gap-2">
+          <div class="flex-1 flex items-center bg-gray-100 rounded-xl px-2.5 py-1.5">
+            <i data-lucide="tag" class="w-3.5 h-3.5 text-gray-500 mr-1.5 shrink-0"></i>
+            <input id="promo-input" type="text" placeholder="Promo: GAZOLE20" class="bg-transparent text-xs font-medium w-full focus:outline-none uppercase" />
+            <button id="apply-promo-btn" type="button" class="text-xs font-bold text-amber-600 hover:text-amber-700 ml-1">Apply</button>
+          </div>
+          <select id="payment-select" class="bg-gray-100 rounded-xl px-2.5 py-2 text-xs font-semibold text-gray-700 focus:outline-none">
+            <option value="Cash">Cash</option>
+            <option value="UPI">UPI / GPay</option>
+            <option value="Wallet">App Wallet</option>
+          </select>
+        </div>
+        <p id="promo-feedback" class="text-[11px] font-medium text-green-600 hidden"></p>
+        <button id="book-ride-btn" type="button" class="w-full py-3.5 rounded-2xl rapido-yellow hover:brightness-95 active:scale-[0.99] transition font-extrabold text-black text-sm shadow-md flex items-center justify-center gap-2">
+          <span>Book Toto</span>
+          <span id="book-btn-price" class="bg-black text-yellow-400 px-2 py-0.5 rounded-lg text-xs">₹102</span>
+        </button>
+      </div>
+      <div id="cust-active-view" class="hidden space-y-3">
+        <div id="cust-searching-box" class="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-center space-y-2.5">
+          <div class="w-12 h-12 rounded-full rapido-yellow mx-auto flex items-center justify-center pulse-ring">
+            <i data-lucide="radar" class="w-6 h-6 text-black"></i>
+          </div>
+          <h3 class="font-bold text-gray-900 text-sm">Finding Toto / 4-Wheeler near Gazole...</h3>
+          <p class="text-xs text-gray-600">Live request sent to Driver App via SmartToto Firebase!</p>
+          <button id="cust-cancel-search-btn" type="button" class="px-4 py-1.5 rounded-xl bg-gray-200 text-gray-700 text-xs font-bold hover:bg-gray-300">Cancel Request</button>
+        </div>
+        <div id="cust-assigned-box" class="hidden bg-gray-50 border border-gray-200 rounded-2xl p-3.5 space-y-3">
+          <div class="flex items-center justify-between">
+            <span id="cust-ride-badge" class="text-xs font-bold px-2.5 py-1 rounded-full bg-green-100 text-green-800">Driver on the way</span>
+            <div class="text-right">
+              <span class="text-[10px] font-bold text-gray-400 uppercase block">Start OTP</span>
+              <span id="cust-otp-display" class="text-base font-extrabold tracking-widest bg-black text-yellow-400 px-2.5 py-0.5 rounded-lg">4829</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-3 bg-white p-2.5 rounded-xl border border-gray-100">
+            <div class="w-11 h-11 rounded-full bg-yellow-400 flex items-center justify-center font-extrabold text-black text-base">SM</div>
+            <div class="flex-1">
+              <p class="text-sm font-bold text-gray-900">Subham Mondal • 4.9★</p>
+              <p class="text-xs text-gray-500" id="cust-captain-vehicle">Toto • WB 66 ER 4521</p>
+            </div>
+            <span class="text-sm font-extrabold text-gray-900" id="cust-active-fare">₹102</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="cust-sos-btn" type="button" class="flex-1 py-2 rounded-xl bg-red-50 text-red-600 font-bold text-xs hover:bg-red-100 transition flex items-center justify-center gap-1">
+              <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i> SOS
+            </button>
+            <button id="cust-cancel-btn" type="button" class="flex-1 py-2 rounded-xl bg-gray-200 text-gray-700 font-bold text-xs hover:bg-gray-300 transition">
+              Cancel Ride
+            </button>
+          </div>
+        </div>
+      </div>
+      <div id="cust-history-drawer" class="hidden border-t border-gray-200 pt-3 space-y-2">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold text-gray-700 uppercase">Malda Ride History</h4>
+          <button id="close-history-btn" type="button" class="text-xs font-semibold text-gray-500 hover:text-black">Close</button>
+        </div>
+        <div id="cust-history-list" class="space-y-1.5 max-h-36 overflow-y-auto text-xs"></div>
+      </div>
+    </main>
+  </div>
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyDk47QbPrSnnYGjcZkEiIOT7OP8KaI5PUI",
+      authDomain: "smarttoto-8f515.firebaseapp.com",
+      databaseURL: "https://smarttoto-8f515-default-rtdb.firebaseio.com",
+      projectId: "smarttoto-8f515",
+      storageBucket: "smarttoto-8f515.firebasestorage.app",
+      messagingSenderId: "503209245785",
+      appId: "1:503209245785:web:b1363147b6385e606a4548",
+      measurementId: "G-G8FWNW4GBG"
+    };
+    let db = null;
+    try { firebase.initializeApp(firebaseConfig); db = firebase.database(); } catch (e) {}
+    const LOCATIONS = {
+      gazole:     { name: 'Gazole Bus Stand', lat: 25.2205, lng: 88.1893 },
+      gazole_stn: { name: 'Gazole Railway Station', lat: 25.2250, lng: 88.1989 },
+      pandua:     { name: 'Pandua (Adina Mosque)', lat: 25.1523, lng: 88.1647 },
+      old_malda:  { name: 'Old Malda', lat: 25.0400, lng: 88.1400 },
+      malda_town: { name: 'Malda Town Station', lat: 25.0162, lng: 88.1302 }
+    };
+    const state = {
+      selectedVehicle: 'toto', promoDiscount: 0, walletBalance: 350,
+      vehicles: {
+        toto:     { name: 'Toto (E-Rickshaw)', desc: 'Up to 4 seats',   eta: '2 mins', base: 20, perKm: 10, icon: 'zap' },
+        toto_van: { name: 'Toto Van (Cargo)',  desc: 'Goods & Luggage', eta: '4 mins', base: 35, perKm: 14, icon: 'truck' },
+        car_mini: { name: '4-Wheeler Cab',     desc: 'AC 4-Seater Car', eta: '5 mins', base: 50, perKm: 18, icon: 'car' },
+        car_suv:  { name: '4-Wheeler SUV',     desc: '6-Seater Family', eta: '7 mins', base: 75, perKm: 24, icon: 'car-front' }
+      },
+      activeRide: null,
+      ridesHistory: [{ id: 'MLD-201', route: 'Gazole Town → Pandua', type: 'Toto (E-Rickshaw)', fare: 95, status: 'Completed' }]
+    };
+    function haversineKm(a, b) {
+      const toRad = d => d * Math.PI / 180, R = 6371;
+      const dLat = toRad(b.lat - a.lat), dLon = toRad(b.lng - a.lng);
+      const h = Math.sin(dLat/2)**2 + Math.cos(toRad(a.lat))*Math.cos(toRad(b.lat))*Math.sin(dLon/2)**2;
+      return Math.max(1.2, +(2 * R * Math.asin(Math.sqrt(h))).toFixed(1));
+    }
+    function calcFare(key, distKm) {
+      const v = state.vehicles[key];
+      return Math.max(20, Math.round(v.base + v.perKm * distKm) - state.promoDiscount);
+    }
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(window._tt);
+      window._tt = setTimeout(() => t.classList.add('hidden'), 3000);
+    }
+    let map, pickupMarker, dropMarker, routeLine;
+    function initMap() {
+      map = L.map('customer-map', { zoomControl: false }).setView([25.2205, 88.1893], 11);
+      L.tileLayer('https://services.arcgisonline.com/arcgis/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri' }).addTo(map);
+      updateMapRoute();
+    }
+    function updateMapRoute() {
+      if (!map) return;
+      const pKey = document.getElementById('pickup-select').value, dKey = document.getElementById('drop-select').value;
+      const p = LOCATIONS[pKey], d = LOCATIONS[dKey];
+      if (pickupMarker) map.removeLayer(pickupMarker);
+      if (dropMarker) map.removeLayer(dropMarker);
+      if (routeLine) map.removeLayer(routeLine);
+      pickupMarker = L.circleMarker([p.lat, p.lng], { radius: 8, color: '#16a34a', fillColor: '#22c55e', fillOpacity: 1 }).addTo(map).bindPopup(p.name);
+      dropMarker = L.circleMarker([d.lat, d.lng], { radius: 8, color: '#dc2626', fillColor: '#ef4444', fillOpacity: 1 }).addTo(map).bindPopup(d.name);
+      routeLine = L.polyline([[p.lat, p.lng], [d.lat, d.lng]], { color: '#1A1A1A', weight: 4, dashArray: '6, 6' }).addTo(map);
+      if (pKey === dKey) map.setView([p.lat, p.lng], 13);
+      else map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
+      const dist = haversineKm(p, d);
+      document.getElementById('map-dist-label').textContent = `${dist} km • ~${Math.max(5, Math.round(dist * 2.5))} mins`;
+    }
+    function render() {
+      const p = LOCATIONS[document.getElementById('pickup-select').value], d = LOCATIONS[document.getElementById('drop-select').value];
+      const distKm = haversineKm(p, d);
+      document.getElementById('cust-wallet-badge').textContent = `Wallet: ₹${state.walletBalance}`;
+      const list = document.getElementById('vehicle-list'); list.innerHTML = '';
+      Object.entries(state.vehicles).forEach(([key, v]) => {
+        const fare = calcFare(key, distKm), sel = state.selectedVehicle === key;
+        const btn = document.createElement('button'); btn.type = 'button';
+        btn.className = `w-full flex items-center justify-between px-3 py-2 rounded-2xl border transition text-left ${sel ? 'border-black bg-amber-50/70 ring-1 ring-black' : 'border-gray-200 bg-white hover:bg-gray-50'}`;
+        btn.innerHTML = `<div class="flex items-center gap-3"><div class="w-9 h-9 rounded-xl ${sel ? 'rapido-yellow text-black' : 'bg-gray-100 text-gray-700'} flex items-center justify-center"><i data-lucide="${v.icon}" class="w-5 h-5"></i></div><div><p class="text-xs sm:text-sm font-bold text-gray-900">${v.name}</p><p class="text-[11px] text-gray-500">${v.desc} • ${v.eta}</p></div></div><span class="text-sm font-extrabold text-gray-900">₹${fare}</span>`;
+        btn.addEventListener('click', () => { state.selectedVehicle = key; render(); });
+        list.appendChild(btn);
+      });
+      const activeFare = calcFare(state.selectedVehicle, distKm);
+      document.getElementById('book-ride-btn').firstElementChild.textContent = `Book ${state.vehicles[state.selectedVehicle].name}`;
+      document.getElementById('book-btn-price').textContent = `₹${activeFare}`;
+      const bv = document.getElementById('cust-booking-view'), av = document.getElementById('cust-active-view');
+      const sb = document.getElementById('cust-searching-box'), ab = document.getElementById('cust-assigned-box');
+      if (!state.activeRide) { bv.classList.remove('hidden'); av.classList.add('hidden'); }
+      else {
+        bv.classList.add('hidden'); av.classList.remove('hidden');
+        if (state.activeRide.status === 'SEARCHING') { sb.classList.remove('hidden'); ab.classList.add('hidden'); }
+        else {
+          sb.classList.add('hidden'); ab.classList.remove('hidden');
+          document.getElementById('cust-otp-display').textContent = state.activeRide.otp;
+          document.getElementById('cust-active-fare').textContent = `₹${state.activeRide.fare}`;
+          document.getElementById('cust-captain-vehicle').textContent = `${state.activeRide.vehicleName} • WB 66 ER 4521`;
+          document.getElementById('cust-ride-badge').textContent = state.activeRide.status === 'ACCEPTED' ? 'Driver on the way' : 'Ride in Progress';
+        }
+      }
+      document.getElementById('cust-history-list').innerHTML = state.ridesHistory.map(r => `<div class="flex items-center justify-between bg-gray-50 px-2.5 py-2 rounded-xl"><div><p class="font-semibold text-gray-800">${r.route}</p><p class="text-[10px] text-gray-500">${r.id} • ${r.type}</p></div><span class="font-bold text-gray-900">₹${r.fare}</span></div>`).join('');
+      lucide.createIcons();
+    }
+    if (db) {
+      db.ref('activeRide').on('value', (snap) => { state.activeRide = snap.val(); render(); });
+      db.ref('settings').on('value', (snap) => { const s = snap.val(); if (s) { if (s.totoRate) state.vehicles.toto.perKm = Number(s.totoRate); if (s.carRate) state.vehicles.car_mini.perKm = Number(s.carRate); render(); } });
+      db.ref('ridesHistory').limitToLast(10).on('value', (snap) => { const val = snap.val(); if (val) { state.ridesHistory = Object.values(val).reverse(); render(); } });
+    }
+    document.getElementById('pickup-select').addEventListener('change', () => { updateMapRoute(); render(); });
+    document.getElementById('drop-select').addEventListener('change', () => { updateMapRoute(); render(); });
+    document.getElementById('apply-promo-btn').addEventListener('click', () => {
+      const code = document.getElementById('promo-input').value.trim().toUpperCase(), fb = document.getElementById('promo-feedback');
+      if (code === 'GAZOLE20') { state.promoDiscount = 20; fb.textContent = 'GAZOLE20 applied! ₹20 off.'; fb.className = 'text-[11px] font-medium text-green-600'; }
+      else { state.promoDiscount = 0; fb.textContent = 'Try code: GAZOLE20'; fb.className = 'text-[11px] font-medium text-red-500'; }
+      fb.classList.remove('hidden'); render();
+    });
+    document.getElementById('book-ride-btn').addEventListener('click', () => {
+      const pKey = document.getElementById('pickup-select').value, dKey = document.getElementById('drop-select').value;
+      if (pKey === dKey) { showToast('Pickup and Drop cannot be the same!'); return; }
+      const distKm = haversineKm(LOCATIONS[pKey], LOCATIONS[dKey]), fare = calcFare(state.selectedVehicle, distKm);
+      const payment = document.getElementById('payment-select').value;
+      if (payment === 'Wallet' && state.walletBalance < fare) { showToast('Insufficient Wallet balance!'); return; }
+      const rideObj = { id: 'MLD-' + Math.floor(205 + Math.random() * 700), pickupKey: pKey, pickupName: LOCATIONS[pKey].name, dropKey: dKey, dropName: LOCATIONS[dKey].name, vehicleKey: state.selectedVehicle, vehicleName: state.vehicles[state.selectedVehicle].name, distKm, fare, payment, otp: String(Math.floor(1000 + Math.random() * 9000)), status: 'SEARCHING', createdAt: Date.now() };
+      state.activeRide = rideObj; if (db) db.ref('activeRide').set(rideObj); render(); showToast('Ride sent live to Driver App!');
+    });
+    const cancelFn = () => { state.activeRide = null; if (db) db.ref('activeRide').set(null); render(); showToast('Ride cancelled.'); };
+    document.getElementById('cust-cancel-btn').addEventListener('click', cancelFn);
+    document.getElementById('cust-cancel-search-btn').addEventListener('click', cancelFn);
+    document.getElementById('cust-sos-btn').addEventListener('click', () => showToast('SOS Alert sent to Gazole Police & Admin!'));
+    document.getElementById('cust-history-btn').addEventListener('click', () => document.getElementById('cust-history-drawer').classList.toggle('hidden'));
+    document.getElementById('close-history-btn').addEventListener('click', () => document.getElementById('cust-history-drawer').classList.add('hidden'));
+    window.addEventListener('load', () => { initMap(); render(); });
+  </script>
+</body>
+</html>
